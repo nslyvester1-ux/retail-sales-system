@@ -301,6 +301,7 @@
   #data-chat .chat-menu { display:flex; align-items:center; gap:8px; padding:9px 14px; border-bottom:1px solid #dfe9eb; }
   #data-chat .chat-menu button { min-height:36px; padding:6px 12px; font-size:.82rem; cursor:pointer; font-weight:600; }
   #data-chat .chat-menu button[aria-pressed="true"] { color:white; background:#087764; border-color:#087764; }
+  #chat-clear { margin-left:auto; color:#516575; background:transparent; }
   #chat-conversation { display:flex; flex-direction:column; flex:1; min-height:0; }
   #chat-conversation[hidden], #chat-history[hidden] { display:none; }
   #chat-history { flex:1; min-height:0; overflow:auto; padding:14px; background:#f2f6f7; }
@@ -336,6 +337,7 @@
   <nav class="chat-menu" aria-label="Data assistant menu">
     <button id="chat-conversation-menu" type="button" aria-pressed="true" aria-controls="chat-conversation">Chat</button>
     <button id="chat-history-menu" type="button" aria-pressed="false" aria-controls="chat-history">Chat History</button>
+    <button id="chat-clear" type="button" aria-label="Clear chat and start a new conversation">Clear chat</button>
   </nav>
   <div id="chat-conversation">
   <div id="chat-messages" role="log" aria-live="polite" aria-label="Conversation">
@@ -371,8 +373,13 @@
   const historyList = document.getElementById('chat-history-list');
   const historyStatus = document.getElementById('chat-history-status');
   const historyKey = 'retail-data-assistant.questions.v1';
+  const conversationKey = 'retail-data-assistant.conversation.v1';
+  const greeting = messages.firstElementChild.textContent;
   let storedQuestions = [];
   let storageAvailable = true;
+  let activeConversation = null;
+  try { activeConversation = localStorage.getItem(conversationKey); }
+  catch { storageAvailable = false; }
   function readQuestions() {
     try {
       const records = JSON.parse(localStorage.getItem(historyKey) || '[]');
@@ -389,7 +396,7 @@
   function recordQuestion(question,response) {
     readQuestions();
     const id = typeof crypto.randomUUID==='function' ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(36).slice(2);
-    storedQuestions.push({id,question,response,context:saveContext(),askedAt:new Date().toISOString()});
+    storedQuestions.push({id,question,response,context:saveContext(),conversationId:activeConversation,askedAt:new Date().toISOString()});
     try { localStorage.setItem(historyKey,JSON.stringify(storedQuestions)); }
     catch { storageAvailable = false; }
   }
@@ -707,7 +714,7 @@
     input.focus();
   }
   function resumeConversation() {
-    const records = [...readQuestions()].sort((a,b)=>a.askedAt.localeCompare(b.askedAt));
+    const records = readQuestions().filter(record=>(record.conversationId ?? null)===activeConversation).sort((a,b)=>a.askedAt.localeCompare(b.askedAt));
     for (const record of records) {
       append(record.question,'question');
       if (typeof record.response==='string') {
@@ -721,6 +728,18 @@
       }
     }
     if (records.length) suggestions.hidden = true;
+  }
+  function clearConversation() {
+    activeConversation = typeof crypto.randomUUID==='function' ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(36).slice(2);
+    try { localStorage.setItem(conversationKey,activeConversation); }
+    catch { storageAvailable = false; }
+    last = null;
+    pendingOverview = false;
+    input.value = '';
+    messages.replaceChildren();
+    append(greeting,'answer');
+    suggestions.hidden = false;
+    showHistory(false);
   }
   function setOpen(open) {
     panel.hidden = !open;
@@ -738,6 +757,7 @@
   suggestions.addEventListener('click',event=>{if(event.target.matches('button'))ask(event.target.textContent);});
   conversationMenu.addEventListener('click',()=>showHistory(false));
   historyMenu.addEventListener('click',()=>showHistory(true));
+  document.getElementById('chat-clear').addEventListener('click',clearConversation);
   window.addEventListener('storage',event=>{if(event.key===historyKey && !historyView.hidden)renderHistory();});
   resumeConversation();
 })();
