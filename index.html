@@ -311,6 +311,9 @@
   #chat-history-list li { border:1px solid #dfe9eb; border-radius:10px; background:white; padding:11px 12px; overflow-wrap:anywhere; }
   #chat-history-list time { display:block; font-size:.72rem; color:#516575; margin-bottom:4px; }
   #chat-history-list p { color:#14263b; font-size:.87rem; line-height:1.45; white-space:pre-wrap; }
+  #chat-history-list details { margin-top:8px; font-size:.8rem; color:#43586c; }
+  #chat-history-list details p { margin-top:7px; }
+  #chat-history-list summary { cursor:pointer; font-weight:600; }
   #chat-history-count { font-size:.78rem; color:#516575; }
   #chat-messages { flex:1; min-height:0; padding:15px; overflow:auto; background:#f2f6f7; display:flex; flex-direction:column; gap:12px; }
   .chat-bubble { max-width:94%; padding:11px 13px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.88rem; line-height:1.5; }
@@ -344,7 +347,7 @@
     <button type="button">Why did profit fall in 2023?</button>
   </div>
   <form id="chat-form"><input id="chat-input" aria-label="Ask a question about your data" placeholder="Ask a question..." maxlength="500" autocomplete="off" required><button type="submit">Send</button></form>
-  <p class="chat-note">Answers are calculated from the dashboard data. Amounts use the source's unspecified currency.</p>
+  <p class="chat-note">Your conversation is remembered in this browser. Amounts use the source's unspecified currency.</p>
   </div>
   <div id="chat-history" hidden>
     <div class="history-heading"><h3>Questions asked</h3><span id="chat-history-count" aria-live="polite"></span></div>
@@ -383,10 +386,10 @@
     } catch { storageAvailable = false; }
     return storedQuestions;
   }
-  function recordQuestion(question) {
+  function recordQuestion(question,response) {
     readQuestions();
     const id = typeof crypto.randomUUID==='function' ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(36).slice(2);
-    storedQuestions.push({id,question,askedAt:new Date().toISOString()});
+    storedQuestions.push({id,question,response,context:saveContext(),askedAt:new Date().toISOString()});
     try { localStorage.setItem(historyKey,JSON.stringify(storedQuestions)); }
     catch { storageAvailable = false; }
   }
@@ -394,7 +397,7 @@
     const records = [...readQuestions()].reverse().sort((a,b)=>b.askedAt.localeCompare(a.askedAt));
     historyList.replaceChildren();
     document.getElementById('chat-history-count').textContent = records.length+' '+(records.length===1?'question':'questions');
-    historyStatus.textContent = storageAvailable ? 'Saved in this browser, newest questions first.' : 'Browser storage is unavailable. Questions are saved for this session only.';
+    historyStatus.textContent = storageAvailable ? 'Saved in this browser, newest questions first. Open an answer to review it.' : 'Browser storage is unavailable. Questions are saved for this session only.';
     if (!records.length) {
       const empty = document.createElement('li');
       empty.textContent = 'No questions recorded yet. Ask your first question in Chat.';
@@ -409,6 +412,15 @@
       const question = document.createElement('p');
       question.textContent = record.question;
       item.append(time,question);
+      if (typeof record.response==='string') {
+        const details = document.createElement('details');
+        const heading = document.createElement('summary');
+        heading.textContent = 'View saved answer';
+        const response = document.createElement('p');
+        response.textContent = record.response;
+        details.append(heading,response);
+        item.append(details);
+      }
       historyList.append(item);
     }
   }
@@ -427,6 +439,18 @@
   const clean = text => text.toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
   let last = null;
   let pendingOverview = false;
+  function saveContext() {
+    return {
+      pendingOverview,
+      last:last ? { ...last, filters:[...last.filters].map(([index,codes])=>[index,[...codes]]) } : null
+    };
+  }
+  function restoreContext(context) {
+    if (!context || typeof context!=='object') return;
+    pendingOverview = context.pendingOverview===true;
+    last = context.last && Array.isArray(context.last.filters) ?
+      {...context.last,filters:new Map(context.last.filters.map(([index,codes])=>[index,new Set(codes)]))} : null;
+  }
   function totals(list) {
     const result = {sales:0,profit:0,lines:list.length,orders:0,margin:null,average:null};
     const orderIds = new Set();
@@ -520,17 +544,22 @@
     }
     return result+'\n\nYou can ask me to investigate any finding in more detail.';
   }
-  function quantityAnswer(q) {
+  function quantityAnswer(q,followup = false) {
     const filters = entityFilters(q);
+    if (followup && last) {
+      for (const [index,codes] of last.filters) if (!filters.has(index)) filters.set(index,codes);
+    }
     if ([...filters.keys()].some(index=>index!==0 && index!==2) ||
         /\b(products?|categor(?:y|ies)|districts?|segments?|shipping modes?|months?|quarters?)\b/.test(q)) {
       return 'Order quantity is available by year and division. Try “Total quantity for Kuching and Sri Aman in 2022 and 2023”.';
     }
     const mentionedYears = [...q.matchAll(/\b20\d{2}\b/g)].map(match=>match[0]);
     if (mentionedYears.some(year=>!labels[0].includes(year))) return 'Quantity is available for 2020, 2021, 2022 and 2023.';
-    let years = mentionedYears.length ? [...new Set(mentionedYears)].sort() : [...labels[0]];
+    let years = mentionedYears.length ? [...new Set(mentionedYears)].sort() : filters.has(0) ? [...filters.get(0)].map(code=>labels[0][code]).sort() : [...labels[0]];
     const assumed = !mentionedYears.length && /\b(both years?|two years?|last two)\b/.test(q);
     if (assumed) years = years.slice(-2);
+    filters.set(0,new Set(years.map(year=>labels[0].indexOf(year))));
+    last = {filters:new Map(filters),metric:'quantity'};
     const selectedDivisions = filters.has(2) ? [...filters.get(2)].map(code=>labels[2][code]) : labels[2];
     const matching = quantities.filter(([year,division])=>years.includes(year) && selectedDivisions.includes(division));
     const total = matching.reduce((sum,row)=>sum+row[2],0);
@@ -550,6 +579,13 @@
   }
   function answer(rawQuestion) {
     const q = clean(rawQuestion);
+    const followup = /^(what about|how about|and|same for|for|now|also|instead|what if|compare with)\b/.test(q) ||
+      /^(20\d{2}|profit|sales|margin|quantity|orders?)$/.test(q);
+    if (/\b(what did i ask|what was my last question|previous questions?|remember my (previous|last) (chat|question)|show (my )?(chat|question) history)\b/.test(q)) {
+      const previous = readQuestions();
+      if (!previous.length) return 'There are no previous questions saved in this browser yet.';
+      return 'Your most recent questions:\n'+[...previous].reverse().slice(0,5).map((record,i)=>(i+1)+'. '+record.question).join('\n')+'\nOpen Chat History to see every saved question and answer.';
+    }
     if (/^(yes|yes please|yeah|yep|sure|okay|ok|alright|please|please proceed|please help to proceed|go ahead|proceed|continue|of course|sounds good|do it|can you please|please do|tell me more)( thanks| please)?$/.test(q)) {
       const context = pendingOverview ? new Map() : (last?.filters ?? new Map());
       pendingOverview = false;
@@ -574,9 +610,9 @@
       pendingOverview = false;
       return overview(/\b(more|focus|improve|recommendations)\b/.test(q) ? last?.filters ?? new Map() : new Map());
     }
-    if (/\b(quantit(?:y|ies)|units sold|number of units|units ordered)\b/.test(q)) {
+    if (/\b(quantit(?:y|ies)|units sold|number of units|units ordered)\b/.test(q) || (followup && last?.metric==='quantity' && !metricFor(q))) {
       pendingOverview = false;
-      return quantityAnswer(q);
+      return quantityAnswer(q,followup);
     }
     if (/\b(months?|quarters?|discounts?|customer names?|gender|age|unit price|shipping costs?|forecast|predict|costs?|individual customers?|sku|customer count|how many customers|unique customers)\b/.test(q)) {
       return 'The published dashboard has annual sales and profit, order IDs, product categories and subcategories, divisions, districts, customer segments and shipping modes. That requested field or forecast is outside this dataset. Try a question using those available fields.';
@@ -584,7 +620,6 @@
     const years = [...q.matchAll(/\b20\d{2}\b/g)].map(match=>match[0]);
     if (years.some(year=>!labels[0].includes(year))) return 'The available years are 2020, 2021, 2022 and 2023.';
     const filters = entityFilters(q);
-    const followup = /^(what about|how about|and|same for|for)\b/.test(q);
     if (followup && last) {
       for (const [index,codes] of last.filters) if (!filters.has(index)) filters.set(index,codes);
     }
@@ -593,7 +628,7 @@
       if (select.value !== '' && !filters.has(index)) filters.set(index,new Set([Number(select.value)]));
     });
     let metric = metricFor(q) || (followup && last?.metric);
-    const group = dimension(q);
+    const group = dimension(q) ?? (followup && last?.group!==undefined ? last.group : null);
     const comparison = /\b(compare|versus|vs|difference|change|increased?|decreased?|fell|fall|decline|declined|growth|drop|why)\b/.test(q);
     const ranking = /\b(top|bottom|highest|lowest|best|worst|most|least|rank|ranking|which|biggest|smallest)\b/.test(q);
     const losses = /\b(loss making|losses|unprofitable|negative profit|made a loss)\b/.test(q);
@@ -604,7 +639,7 @@
     }
     pendingOverview = false;
     metric = metric || (losses || ranking || comparison ? 'profit' : null);
-    last = {filters:new Map(filters),metric};
+    last = {filters:new Map(filters),metric,group};
     let list = filtered(filters);
     const multiple = [...filters].find(([,codes])=>codes.size>1)?.[0];
     const why = /\bwhy\b/.test(q);
@@ -661,20 +696,38 @@
   function ask(question) {
     const value = question.trim();
     if (!value) return;
-    recordQuestion(value);
     append(value,'question');
-    try { append(answer(value),'answer'); }
-    catch { append('I could not calculate that question. Try a simpler query about a year, product group or division.','answer'); }
+    let response;
+    try { response = answer(value); }
+    catch { response = 'I could not calculate that question. Try a simpler query about a year, product group or division.'; }
+    recordQuestion(value,response);
+    append(response,'answer');
     suggestions.hidden = true;
     input.value = '';
     input.focus();
+  }
+  function resumeConversation() {
+    const records = [...readQuestions()].sort((a,b)=>a.askedAt.localeCompare(b.askedAt));
+    for (const record of records) {
+      append(record.question,'question');
+      if (typeof record.response==='string') {
+        append(record.response,'answer');
+        restoreContext(record.context);
+      } else {
+        // Older versions stored questions only. Reconstruct analysis context
+        // without presenting newly calculated text as the original reply.
+        try { answer(record.question); } catch {}
+        append('Earlier question saved before answer history was enabled.','answer');
+      }
+    }
+    if (records.length) suggestions.hidden = true;
   }
   function setOpen(open) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded',String(open));
     toggle.setAttribute('aria-label',open?'Close data assistant':'Open data assistant');
     if (open) {
-      if (historyView.hidden) input.focus();
+      if (historyView.hidden) { messages.scrollTop = messages.scrollHeight; input.focus(); }
       else historyMenu.focus();
     } else toggle.focus();
   }
@@ -686,6 +739,7 @@
   conversationMenu.addEventListener('click',()=>showHistory(false));
   historyMenu.addEventListener('click',()=>showHistory(true));
   window.addEventListener('storage',event=>{if(event.key===historyKey && !historyView.hidden)renderHistory();});
+  resumeConversation();
 })();
 </script>
 
