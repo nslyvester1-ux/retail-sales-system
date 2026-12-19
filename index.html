@@ -298,6 +298,20 @@
   #data-chat .chat-header h2 { font-size:1rem; font-weight:650; letter-spacing:0; }
   #data-chat .chat-header p { color:#c5dfe1; font-size:.78rem; }
   #data-chat-close { cursor:pointer; color:white; background:transparent; border:1px solid #66848a; padding:0 12px; }
+  #data-chat .chat-menu { display:flex; align-items:center; gap:8px; padding:9px 14px; border-bottom:1px solid #dfe9eb; }
+  #data-chat .chat-menu button { min-height:36px; padding:6px 12px; font-size:.82rem; cursor:pointer; font-weight:600; }
+  #data-chat .chat-menu button[aria-pressed="true"] { color:white; background:#087764; border-color:#087764; }
+  #chat-conversation { display:flex; flex-direction:column; flex:1; min-height:0; }
+  #chat-conversation[hidden], #chat-history[hidden] { display:none; }
+  #chat-history { flex:1; min-height:0; overflow:auto; padding:14px; background:#f2f6f7; }
+  #chat-history .history-heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  #chat-history h3 { margin:0; font-size:1rem; }
+  #chat-history-status { color:#516575; font-size:.77rem; margin:6px 0 14px; line-height:1.4; }
+  #chat-history-list { margin:0; padding:0; list-style:none; display:grid; gap:9px; }
+  #chat-history-list li { border:1px solid #dfe9eb; border-radius:10px; background:white; padding:11px 12px; overflow-wrap:anywhere; }
+  #chat-history-list time { display:block; font-size:.72rem; color:#516575; margin-bottom:4px; }
+  #chat-history-list p { color:#14263b; font-size:.87rem; line-height:1.45; white-space:pre-wrap; }
+  #chat-history-count { font-size:.78rem; color:#516575; }
   #chat-messages { flex:1; min-height:0; padding:15px; overflow:auto; background:#f2f6f7; display:flex; flex-direction:column; gap:12px; }
   .chat-bubble { max-width:94%; padding:11px 13px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.88rem; line-height:1.5; }
   .chat-answer { background:white; align-self:flex-start; border:1px solid #dfe9eb; border-top-left-radius:4px; }
@@ -316,6 +330,11 @@
 </button>
 <aside id="data-chat" hidden aria-label="Data assistant">
   <header class="chat-header"><div><h2>Data assistant</h2><p>Retail sales · 2020–2023</p></div><button id="data-chat-close" type="button" aria-label="Close data assistant">✕</button></header>
+  <nav class="chat-menu" aria-label="Data assistant menu">
+    <button id="chat-conversation-menu" type="button" aria-pressed="true" aria-controls="chat-conversation">Chat</button>
+    <button id="chat-history-menu" type="button" aria-pressed="false" aria-controls="chat-history">Chat History</button>
+  </nav>
+  <div id="chat-conversation">
   <div id="chat-messages" role="log" aria-live="polite" aria-label="Conversation">
     <div class="chat-bubble chat-answer">Hi! Ask me about your sales, profit, margins, order counts or performance. I can compare years and rank products, divisions, districts, customer segments and shipping modes.</div>
   </div>
@@ -326,6 +345,12 @@
   </div>
   <form id="chat-form"><input id="chat-input" aria-label="Ask a question about your data" placeholder="Ask a question..." maxlength="500" autocomplete="off" required><button type="submit">Send</button></form>
   <p class="chat-note">Answers are calculated from the dashboard data. Amounts use the source's unspecified currency.</p>
+  </div>
+  <div id="chat-history" hidden>
+    <div class="history-heading"><h3>Questions asked</h3><span id="chat-history-count" aria-live="polite"></span></div>
+    <p id="chat-history-status">Saved in this browser, with newest questions first.</p>
+    <ol id="chat-history-list" aria-label="Recorded questions"></ol>
+  </div>
 </aside>
 <script>
 (() => {
@@ -335,6 +360,65 @@
   const input = document.getElementById('chat-input');
   const messages = document.getElementById('chat-messages');
   const suggestions = document.getElementById('chat-suggestions');
+  const conversation = document.getElementById('chat-conversation');
+  const historyView = document.getElementById('chat-history');
+  const conversationMenu = document.getElementById('chat-conversation-menu');
+  const historyMenu = document.getElementById('chat-history-menu');
+  const historyList = document.getElementById('chat-history-list');
+  const historyStatus = document.getElementById('chat-history-status');
+  const historyKey = 'retail-data-assistant.questions.v1';
+  let storedQuestions = [];
+  let storageAvailable = true;
+  function readQuestions() {
+    try {
+      const records = JSON.parse(localStorage.getItem(historyKey) || '[]');
+      if (Array.isArray(records)) {
+        const merged = new Map(storedQuestions.map(record=>[record.id,record]));
+        for (const record of records) {
+          if (typeof record.id==='string' && typeof record.question==='string' && Number.isFinite(new Date(record.askedAt).getTime())) merged.set(record.id,record);
+        }
+        storedQuestions = [...merged.values()];
+      }
+    } catch { storageAvailable = false; }
+    return storedQuestions;
+  }
+  function recordQuestion(question) {
+    readQuestions();
+    const id = typeof crypto.randomUUID==='function' ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(36).slice(2);
+    storedQuestions.push({id,question,askedAt:new Date().toISOString()});
+    try { localStorage.setItem(historyKey,JSON.stringify(storedQuestions)); }
+    catch { storageAvailable = false; }
+  }
+  function renderHistory() {
+    const records = [...readQuestions()].reverse().sort((a,b)=>b.askedAt.localeCompare(a.askedAt));
+    historyList.replaceChildren();
+    document.getElementById('chat-history-count').textContent = records.length+' '+(records.length===1?'question':'questions');
+    historyStatus.textContent = storageAvailable ? 'Saved in this browser, newest questions first.' : 'Browser storage is unavailable. Questions are saved for this session only.';
+    if (!records.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No questions recorded yet. Ask your first question in Chat.';
+      historyList.append(empty);
+      return;
+    }
+    for (const record of records) {
+      const item = document.createElement('li');
+      const time = document.createElement('time');
+      time.dateTime = record.askedAt;
+      time.textContent = new Date(record.askedAt).toLocaleString();
+      const question = document.createElement('p');
+      question.textContent = record.question;
+      item.append(time,question);
+      historyList.append(item);
+    }
+  }
+  function showHistory(show) {
+    conversation.hidden = show;
+    historyView.hidden = !show;
+    conversationMenu.setAttribute('aria-pressed',String(!show));
+    historyMenu.setAttribute('aria-pressed',String(show));
+    if (show) renderHistory();
+    else input.focus();
+  }
   const names = ['year','product category','division','customer segment','shipping mode','product subcategory','district'];
   const money = new Intl.NumberFormat('en',{maximumFractionDigits:2});
   const percentage = new Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1});
@@ -497,6 +581,7 @@
   function ask(question) {
     const value = question.trim();
     if (!value) return;
+    recordQuestion(value);
     append(value,'question');
     try { append(answer(value),'answer'); }
     catch { append('I could not calculate that question. Try a simpler query about a year, product group or division.','answer'); }
@@ -508,13 +593,19 @@
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded',String(open));
     toggle.setAttribute('aria-label',open?'Close data assistant':'Open data assistant');
-    if (open) input.focus(); else toggle.focus();
+    if (open) {
+      if (historyView.hidden) input.focus();
+      else historyMenu.focus();
+    } else toggle.focus();
   }
   toggle.addEventListener('click',()=>setOpen(panel.hidden));
   document.getElementById('data-chat-close').addEventListener('click',()=>setOpen(false));
   panel.addEventListener('keydown',event=>{if(event.key==='Escape')setOpen(false);});
   document.getElementById('chat-form').addEventListener('submit',event=>{event.preventDefault();ask(input.value);});
   suggestions.addEventListener('click',event=>{if(event.target.matches('button'))ask(event.target.textContent);});
+  conversationMenu.addEventListener('click',()=>showHistory(false));
+  historyMenu.addEventListener('click',()=>showHistory(true));
+  window.addEventListener('storage',event=>{if(event.key===historyKey && !historyView.hidden)renderHistory();});
 })();
 </script>
 
