@@ -609,6 +609,78 @@
     });
     return (assumed?'I’m using the latest two available years, '+years.join(' and ')+'.\n\n':'')+'Order quantity — '+(filters.has(2)?selectedDivisions.join(' and '):'all divisions')+'\n'+result.join('\n')+'\n\nCombined total: '+money.format(total)+' units.';
   }
+  function explainPrevious(question) {
+    if (!last?.metric || !last.filters) {
+      return 'Which figure would you like me to explain? Tell me the metric, year or division, for example “Why are Office Supplies sales low in Kuching?”';
+    }
+    const metric = last.metric;
+    const low = /\b(low|lower|lowest|small|less|fell|drop|decrease|decline|poor|bad)\b/.test(question);
+    let index = last.focus?.index ?? last.group;
+    if (metric==='quantity') {
+      const filters = last.filters;
+      const years = filters.has(0) ? [...filters.get(0)].map(code=>labels[0][code]) : labels[0];
+      const divisions = filters.has(2) ? [...filters.get(2)].map(code=>labels[2][code]) : labels[2];
+      const byYear = quantities.filter(row=>years.includes(row[0]) && divisions.includes(row[1]));
+      return 'Based on the previous order quantity analysis for '+scope(filters)+':\n'+
+        byYear.map(([year,division,units])=>year+' '+division+': '+money.format(units)+' units').join('\n')+
+        '\n\nThese are the recorded quantities. The dashboard does not contain information about demand, inventory or operational causes.';
+    }
+    if (!metricNames[metric]) return 'Please tell me which sales, profit or order figure you want to investigate.';
+    if (index==null) {
+      index = [...last.filters].find(([,codes])=>codes.size===1)?.[0] ?? 0;
+    }
+    const peerFilters = new Map(last.filters);
+    const explicitlySelected = peerFilters.get(index);
+    if (explicitlySelected?.size===1) peerFilters.delete(index);
+    const peerList = filtered(peerFilters);
+    const ranked = groups(peerList,index).filter(item=>item[metric]!=null)
+      .sort((a,b)=>low?a[metric]-b[metric]:b[metric]-a[metric]);
+    if (!ranked.length) return 'There are no comparable groups for the previous analysis.';
+    let target = ranked.find(item=>last.focus?.codes?.includes(item.code));
+    if (!target && explicitlySelected?.size===1) target=ranked.find(item=>explicitlySelected.has(item.code));
+    if (!target) {
+      // Older saved conversations did not record their ranked result. Recover
+      // the direction from the most recent matching analytical question.
+      const previous = [...readQuestions()].reverse().find(record=>{
+        const q=clean(record.question);
+        return (record.conversationId ?? null)===activeConversation &&
+          dimension(q)===index && metricFor(q)===metric &&
+          /\b(top|bottom|highest|lowest|best|worst|most|least|rank|which)\b/.test(q);
+      });
+      if (previous) {
+        const ascending = /\b(lowest|worst|least|bottom|smallest)\b/.test(clean(previous.question));
+        target=[...ranked].sort((a,b)=>ascending?a[metric]-b[metric]:b[metric]-a[metric])[0];
+      }
+    }
+    target ||= ranked[0];
+    const all = totals(peerList);
+    const others = ranked.filter(item=>item.code!==target.code);
+    const benchmark = others.length ? others.reduce((sum,item)=>sum+item[metric],0)/others.length : null;
+    let result = 'You’re referring to '+target.name+' in '+scope(peerFilters)+'.\n\n'+
+      metricNames[metric]+': '+format(target[metric],metric);
+    if (benchmark!==null) {
+      const difference=target[metric]-benchmark;
+      result+='\nAverage of other '+names[index]+' groups: '+format(benchmark,metric);
+      if (metric==='margin') result+='\nDifference: '+(difference*100).toFixed(1)+' percentage points.';
+      else if (benchmark>0) result+='\nThis is '+percentage.format(Math.abs(difference)/benchmark)+' '+(difference<0?'below':difference>0?'above':'relative to')+' the peer average.';
+    }
+    if (others.length) result+='\n\nPeer comparison:\n'+[target,...others.slice(0,5)].map(item=>item.name+': '+format(item[metric],metric)).join('\n');
+    if (metric==='sales') {
+      const average=target.lines?target.sales/target.lines:0;
+      const peersLines=all.lines-target.lines;
+      const peerAverage=peersLines?(all.sales-target.sales)/peersLines:null;
+      result+='\n\nWhat accounts for the sales result:\n• '+money.format(target.lines)+' order lines, accounting for '+percentage.format(target.lines/all.lines)+' of the selected records.\n• Average sales per line: '+money.format(average)+'.';
+      if (peerAverage!==null) result+=' The other groups average '+money.format(peerAverage)+' per line.';
+      if (peerAverage!==null && average<peerAverage && target.lines/all.lines>1/ranked.length) result+=' The category has a relatively high number of lines, but their average sales value is lower.';
+      if (all.sales) result+='\n• Share of selected sales: '+percentage.format(target.sales/all.sales)+'.';
+    } else if (metric==='profit' || metric==='margin') {
+      result+='\n\nProfit and margin detail:\n• Sales: '+format(target.sales,'sales')+'\n• Recorded profit: '+format(target.profit,'profit')+'\n• Profit margin: '+format(target.margin,'margin');
+    } else {
+      result+='\n\nRecorded sales: '+format(target.sales,'sales')+'\nDistinct orders: '+format(target.orders,'orders')+'\nOrder lines: '+format(target.lines,'lines');
+    }
+    result+='\n\nThese figures explain the numerical difference. The dashboard cannot establish the underlying business cause from these fields alone.';
+    return result;
+  }
   function answer(rawQuestion) {
     const q = clean(rawQuestion);
     const statedName = introducedName(rawQuestion);
@@ -622,6 +694,11 @@
     if (/^(forget my name|remove my name|delete my name)$/.test(q)) {
       rememberName(null);
       return 'I’ve removed your saved name. You can introduce yourself again at any time.';
+    }
+    if (/^(why|how come|explain why)\b/.test(q) && (!metricFor(q) || /\b(this|that|it|previous|above|so low|so high)\b/.test(q)) &&
+        !/\b20\d{2}\b/.test(q) && entityFilters(q).size===0) {
+      pendingOverview=false;
+      return explainPrevious(q);
     }
     const followup = /^(what about|how about|and|same for|for|now|also|instead|what if|compare with)\b/.test(q) ||
       /^(20\d{2}|profit|sales|margin|quantity|orders?)$/.test(q);
@@ -724,6 +801,7 @@
       ranked.sort((a,b)=>chronological?a.code-b.code:ascending?a[m]-b[m]:b[m]-a[m]);
       const count = q.match(/\b(?:top|bottom) (\d+)\b/);
       const limit = count ? Math.max(1,Math.min(20,Number(count[1]))) : /\b(highest|lowest|best|worst|most|least|biggest|smallest)\b/.test(q)?1:20;
+      last.focus = {index:rankGroup,codes:ranked.slice(0,limit).map(item=>item.code)};
       return scope(filters)+'\n'+(losses?'Loss-making '+names[rankGroup]+' groups':metricNames[m]+' by '+names[rankGroup])+'\n'+ranked.slice(0,limit).map((item,i)=>(i+1)+'. '+item.name+' — '+format(item[m],m)).join('\n');
     }
     const result = totals(list);
