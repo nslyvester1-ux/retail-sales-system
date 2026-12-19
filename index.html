@@ -355,6 +355,7 @@
 <script>
 (() => {
   const { labels, rows } = JSON.parse(document.getElementById('rd-data').textContent);
+  const quantities = [["2020","Betong",7444],["2020","Bintulu",3066],["2020","Kapit",11829],["2020","Kuching",12641],["2020","Limbang",12146],["2020","Samarahan",4645],["2020","Serian",2296],["2020","Sri Aman",313],["2021","Betong",7563],["2021","Bintulu",3752],["2021","Kapit",10262],["2021","Kuching",12632],["2021","Limbang",11952],["2021","Samarahan",5011],["2021","Serian",2742],["2021","Sri Aman",470],["2022","Betong",6391],["2022","Bintulu",3337],["2022","Kapit",10540],["2022","Kuching",11804],["2022","Limbang",11330],["2022","Samarahan",4733],["2022","Serian",2736],["2022","Sri Aman",693],["2023","Betong",6670],["2023","Bintulu",3441],["2023","Kapit",11101],["2023","Kuching",14346],["2023","Limbang",11257],["2023","Samarahan",5200],["2023","Serian",1948],["2023","Sri Aman",486]];
   const panel = document.getElementById('data-chat');
   const toggle = document.getElementById('data-chat-toggle');
   const input = document.getElementById('chat-input');
@@ -519,9 +520,37 @@
     }
     return result+'\n\nYou can ask me to investigate any finding in more detail.';
   }
+  function quantityAnswer(q) {
+    const filters = entityFilters(q);
+    if ([...filters.keys()].some(index=>index!==0 && index!==2) ||
+        /\b(products?|categor(?:y|ies)|districts?|segments?|shipping modes?|months?|quarters?)\b/.test(q)) {
+      return 'Order quantity is available by year and division. Try “Total quantity for Kuching and Sri Aman in 2022 and 2023”.';
+    }
+    const mentionedYears = [...q.matchAll(/\b20\d{2}\b/g)].map(match=>match[0]);
+    if (mentionedYears.some(year=>!labels[0].includes(year))) return 'Quantity is available for 2020, 2021, 2022 and 2023.';
+    let years = mentionedYears.length ? [...new Set(mentionedYears)].sort() : [...labels[0]];
+    const assumed = !mentionedYears.length && /\b(both years?|two years?|last two)\b/.test(q);
+    if (assumed) years = years.slice(-2);
+    const selectedDivisions = filters.has(2) ? [...filters.get(2)].map(code=>labels[2][code]) : labels[2];
+    const matching = quantities.filter(([year,division])=>years.includes(year) && selectedDivisions.includes(division));
+    const total = matching.reduce((sum,row)=>sum+row[2],0);
+    const ranked = /\b(highest|most|lowest|least|top|bottom|rank)\b/.test(q);
+    if (ranked) {
+      const byDivision = selectedDivisions.map(division=>[division,matching.filter(row=>row[1]===division).reduce((sum,row)=>sum+row[2],0)]);
+      byDivision.sort((a,b)=>/\b(lowest|least|bottom)\b/.test(q)?a[1]-b[1]:b[1]-a[1]);
+      const limit = Number(q.match(/\b(?:top|bottom) (\d+)\b/)?.[1] || 1);
+      return 'Order quantity, '+years.join(', ')+'\n'+byDivision.slice(0,Math.min(20,limit)).map(([division,units],i)=>(i+1)+'. '+division+': '+money.format(units)+' units').join('\n');
+    }
+    const result = years.map(year=>{
+      const lines = matching.filter(row=>row[0]===year);
+      const units = lines.reduce((sum,row)=>sum+row[2],0);
+      return year+': '+money.format(units)+' units'+(filters.has(2)?'\n'+lines.map(row=>'  '+row[1]+': '+money.format(row[2])).join('\n'):'');
+    });
+    return (assumed?'I’m using the latest two available years, '+years.join(' and ')+'.\n\n':'')+'Order quantity — '+(filters.has(2)?selectedDivisions.join(' and '):'all divisions')+'\n'+result.join('\n')+'\n\nCombined total: '+money.format(total)+' units.';
+  }
   function answer(rawQuestion) {
     const q = clean(rawQuestion);
-    if (/^(yes|yes please|yeah|yep|sure|okay|ok|alright|please|please proceed|go ahead|proceed|continue|of course|sounds good|do it|can you please|please do|tell me more)( thanks| please)?$/.test(q)) {
+    if (/^(yes|yes please|yeah|yep|sure|okay|ok|alright|please|please proceed|please help to proceed|go ahead|proceed|continue|of course|sounds good|do it|can you please|please do|tell me more)( thanks| please)?$/.test(q)) {
       const context = pendingOverview ? new Map() : (last?.filters ?? new Map());
       pendingOverview = false;
       return overview(context);
@@ -545,7 +574,11 @@
       pendingOverview = false;
       return overview(/\b(more|focus|improve|recommendations)\b/.test(q) ? last?.filters ?? new Map() : new Map());
     }
-    if (/\b(months?|quarters?|discounts?|customer names?|gender|age|unit price|shipping costs?|quantit(?:y|ies)|forecast|predict|costs?|individual customers?|sku|customer count|how many customers|unique customers)\b/.test(q)) {
+    if (/\b(quantit(?:y|ies)|units sold|number of units|units ordered)\b/.test(q)) {
+      pendingOverview = false;
+      return quantityAnswer(q);
+    }
+    if (/\b(months?|quarters?|discounts?|customer names?|gender|age|unit price|shipping costs?|forecast|predict|costs?|individual customers?|sku|customer count|how many customers|unique customers)\b/.test(q)) {
       return 'The published dashboard has annual sales and profit, order IDs, product categories and subcategories, divisions, districts, customer segments and shipping modes. That requested field or forecast is outside this dataset. Try a question using those available fields.';
     }
     const years = [...q.matchAll(/\b20\d{2}\b/g)].map(match=>match[0]);
