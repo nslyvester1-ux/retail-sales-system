@@ -333,7 +333,7 @@
   Ask your data
 </button>
 <aside id="data-chat" hidden aria-label="Data assistant">
-  <header class="chat-header"><div><h2>Data assistant</h2><p>Retail sales · 2020–2023</p></div><button id="data-chat-close" type="button" aria-label="Close data assistant">✕</button></header>
+  <header class="chat-header"><div><h2>Data assistant</h2><p id="chat-profile">Retail sales · 2020–2023</p></div><button id="data-chat-close" type="button" aria-label="Close data assistant">✕</button></header>
   <nav class="chat-menu" aria-label="Data assistant menu">
     <button id="chat-conversation-menu" type="button" aria-pressed="true" aria-controls="chat-conversation">Chat</button>
     <button id="chat-history-menu" type="button" aria-pressed="false" aria-controls="chat-history">Chat History</button>
@@ -341,7 +341,7 @@
   </nav>
   <div id="chat-conversation">
   <div id="chat-messages" role="log" aria-live="polite" aria-label="Conversation">
-    <div class="chat-bubble chat-answer">Hi! Ask me about your sales, profit, margins, order counts or performance. I can compare years and rank products, divisions, districts, customer segments and shipping modes.</div>
+    <div class="chat-bubble chat-answer">Hi! I’m your Data Assistant. Ask me about sales, profit, margins, order quantity or performance. I can compare years and rank products, divisions, districts, customer segments and shipping modes.</div>
   </div>
   <div id="chat-suggestions">
     <button type="button">What were total sales in 2023?</button>
@@ -374,12 +374,37 @@
   const historyStatus = document.getElementById('chat-history-status');
   const historyKey = 'retail-data-assistant.questions.v1';
   const conversationKey = 'retail-data-assistant.conversation.v1';
+  const nameKey = 'retail-data-assistant.visitor-name.v1';
   const greeting = messages.firstElementChild.textContent;
   let storedQuestions = [];
   let storageAvailable = true;
   let activeConversation = null;
+  let visitorName = null;
+  let profileInitialized = false;
   try { activeConversation = localStorage.getItem(conversationKey); }
   catch { storageAvailable = false; }
+  try {
+    const savedName = localStorage.getItem(nameKey);
+    profileInitialized = savedName !== null;
+    visitorName = savedName || null;
+  } catch { storageAvailable = false; }
+  function introducedName(question) {
+    const match = question.trim().match(/^(?:(?:hi|hello)[,! ]+)?(?:my name is|my name['’]s|call me|you can call me|nama saya)\s+([\p{L}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}][\p{L}\p{M}'’.-]*){0,4})[.!\s]*$/iu);
+    if (!match) return null;
+    const name = match[1].replace(/[.!]+$/,'').trim();
+    return name.length<=60 ? name : null;
+  }
+  function updateProfile() {
+    document.getElementById('chat-profile').textContent = visitorName ?
+      'Welcome, '+visitorName+' · Retail sales' : 'Retail sales · 2020–2023';
+  }
+  function rememberName(name) {
+    visitorName = name;
+    profileInitialized = true;
+    try { localStorage.setItem(nameKey,name || ''); }
+    catch { storageAvailable = false; }
+    updateProfile();
+  }
   function readQuestions() {
     try {
       const records = JSON.parse(localStorage.getItem(historyKey) || '[]');
@@ -586,6 +611,18 @@
   }
   function answer(rawQuestion) {
     const q = clean(rawQuestion);
+    const statedName = introducedName(rawQuestion);
+    if (statedName) {
+      rememberName(statedName);
+      return 'Nice to meet you, '+visitorName+'! I’ll remember your name in this browser. How can I help you with your data?';
+    }
+    if (/^(what is my name|what s my name|whats my name|do you remember my name|can you remember my name|who am i|what did i say my name was|apa nama saya)$/.test(q)) {
+      return visitorName ? 'Your name is '+visitorName+'. I remember you!' : 'You haven’t told me your name yet. Say “My name is …” and I’ll remember it.';
+    }
+    if (/^(forget my name|remove my name|delete my name)$/.test(q)) {
+      rememberName(null);
+      return 'I’ve removed your saved name. You can introduce yourself again at any time.';
+    }
     const followup = /^(what about|how about|and|same for|for|now|also|instead|what if|compare with)\b/.test(q) ||
       /^(20\d{2}|profit|sales|margin|quantity|orders?)$/.test(q);
     if (/\b(what did i ask|what was my last question|previous questions?|remember my (previous|last) (chat|question)|show (my )?(chat|question) history)\b/.test(q)) {
@@ -600,7 +637,7 @@
     }
     if (/^(hi|hello|hey|good morning|good afternoon|good evening)( there| assistant)?$/.test(q)) {
       pendingOverview = true;
-      return 'Hello! I can help you explore your retail sales data for 2020–2023. Would you like a summary of the main findings? You can say “yes please” or ask a specific question.';
+      return 'Hello'+(visitorName?', '+visitorName:'')+'! I can help you explore your retail sales data for 2020–2023. Would you like a summary of the main findings? You can say “yes please” or ask a specific question.';
     }
     if (/^(thank you|thanks|thank you very much|thanks a lot|tq|great|nice|awesome)( assistant)?$/.test(q)) {
       return 'You’re welcome! Let me know if you want to explore another year, product category, division or customer segment.';
@@ -714,7 +751,17 @@
     input.focus();
   }
   function resumeConversation() {
-    const records = readQuestions().filter(record=>(record.conversationId ?? null)===activeConversation).sort((a,b)=>a.askedAt.localeCompare(b.askedAt));
+    const allRecords = [...readQuestions()].sort((a,b)=>a.askedAt.localeCompare(b.askedAt));
+    if (!profileInitialized) {
+      for (const record of allRecords) {
+        const previousName = introducedName(record.question);
+        if (previousName) visitorName = previousName;
+        else if (/^(forget my name|remove my name|delete my name)$/.test(clean(record.question))) visitorName = null;
+      }
+      if (visitorName) rememberName(visitorName);
+    }
+    updateProfile();
+    const records = allRecords.filter(record=>(record.conversationId ?? null)===activeConversation);
     for (const record of records) {
       append(record.question,'question');
       if (typeof record.response==='string') {
@@ -723,7 +770,10 @@
       } else {
         // Older versions stored questions only. Reconstruct analysis context
         // without presenting newly calculated text as the original reply.
-        try { answer(record.question); } catch {}
+        // Name memory is restored once above; do not overwrite it by replaying older introductions.
+        if (!introducedName(record.question) && !/^(forget my name|remove my name|delete my name)$/.test(clean(record.question))) {
+          try { answer(record.question); } catch {}
+        }
         append('Earlier question saved before answer history was enabled.','answer');
       }
     }
