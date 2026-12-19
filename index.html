@@ -425,6 +425,7 @@
   const metricNames = {sales:'sales',profit:'profit',margin:'profit margin',orders:'distinct orders',lines:'order lines',average:'average sales per order'};
   const clean = text => text.toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
   let last = null;
+  let pendingOverview = false;
   function totals(list) {
     const result = {sales:0,profit:0,lines:list.length,orders:0,margin:null,average:null};
     const orderIds = new Set();
@@ -500,8 +501,50 @@
   function summary(result) {
     return ['Sales: '+format(result.sales,'sales'),'Profit: '+format(result.profit,'profit'),'Margin: '+format(result.margin,'margin'),'Distinct orders: '+format(result.orders,'orders'),'Order lines: '+format(result.lines,'lines')].join('\n');
   }
+  function overview(filters = new Map()) {
+    const list = filtered(filters);
+    if (!list.length) return 'There are no matching records for '+scope(filters)+'.';
+    const categories = groups(list,1).sort((a,b)=>b.profit-a.profit);
+    const losses = groups(list,5).filter(item=>item.profit<0).sort((a,b)=>a.profit-b.profit);
+    const divisions = groups(list,2).sort((a,b)=>b.sales-a.sales);
+    const yearly = groups(list,0).sort((a,b)=>a.code-b.code);
+    let result = scope(filters)+'\n'+summary(totals(list))+'\n\nKey findings:';
+    if (categories.length) result+='\n• '+categories[0].name+' generated the most profit ('+format(categories[0].profit,'profit')+').';
+    if (losses.length) result+='\n• '+losses[0].name+' recorded the largest product-subcategory loss ('+format(losses[0].profit,'profit')+').';
+    if (divisions.length) result+='\n• '+divisions[0].name+' led in sales ('+format(divisions[0].sales,'sales')+').';
+    if (yearly.length>1) {
+      const previous = yearly.at(-2), latest = yearly.at(-1);
+      const delta = latest.profit-previous.profit;
+      result+='\n• Profit '+(delta<0?'fell':delta>0?'rose':'stayed the same')+' from '+previous.name+' to '+latest.name+(delta?' by '+format(Math.abs(delta),'profit'):'')+'.';
+    }
+    return result+'\n\nYou can ask me to investigate any finding in more detail.';
+  }
   function answer(rawQuestion) {
     const q = clean(rawQuestion);
+    if (/^(yes|yes please|yeah|yep|sure|okay|ok|alright|please|please proceed|go ahead|proceed|continue|of course|sounds good|do it|can you please|please do|tell me more)( thanks| please)?$/.test(q)) {
+      const context = pendingOverview ? new Map() : (last?.filters ?? new Map());
+      pendingOverview = false;
+      return overview(context);
+    }
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening)( there| assistant)?$/.test(q)) {
+      pendingOverview = true;
+      return 'Hello! I can help you explore your retail sales data for 2020–2023. Would you like a summary of the main findings? You can say “yes please” or ask a specific question.';
+    }
+    if (/^(thank you|thanks|thank you very much|thanks a lot|tq|great|nice|awesome)( assistant)?$/.test(q)) {
+      return 'You’re welcome! Let me know if you want to explore another year, product category, division or customer segment.';
+    }
+    if (/^(no|no thanks|not now|no thank you)$/.test(q)) {
+      pendingOverview = false;
+      return 'No problem. Ask me a question whenever you’re ready.';
+    }
+    if (/^(help|what can you do|how does this work|can you help me|how can you help|what can i ask|how do i use this|help me)$/.test(q)) {
+      pendingOverview = true;
+      return 'I can calculate sales, profit, margins, order counts and rankings across the dashboard data. Would you like a quick overview? Or ask, for example, “Why did profit fall in 2023?”';
+    }
+    if (/^(what can (this|the|my) data tell me|what does (this|the|my) data tell me|analy[sz]e (this|the|my) data|give me (an? )?(overview|summary|insights)|what are (the )?key findings|show me (the )?main findings|tell me more|explain more|any insights|what should i focus on|what should i do|recommendations|any recommendations|how can i improve profit)$/.test(q)) {
+      pendingOverview = false;
+      return overview(/\b(more|focus|improve|recommendations)\b/.test(q) ? last?.filters ?? new Map() : new Map());
+    }
     if (/\b(months?|quarters?|discounts?|customer names?|gender|age|unit price|shipping costs?|quantit(?:y|ies)|forecast|predict|costs?|individual customers?|sku|customer count|how many customers|unique customers)\b/.test(q)) {
       return 'The published dashboard has annual sales and profit, order IDs, product categories and subcategories, divisions, districts, customer segments and shipping modes. That requested field or forecast is outside this dataset. Try a question using those available fields.';
     }
@@ -522,7 +565,11 @@
     const ranking = /\b(top|bottom|highest|lowest|best|worst|most|least|rank|ranking|which|biggest|smallest)\b/.test(q);
     const losses = /\b(loss making|losses|unprofitable|negative profit|made a loss)\b/.test(q);
     const recognized = metric || filters.size || group !== null || /\b(summary|overview|total|performance|insights|key findings|how many|data)\b/.test(q);
-    if (!recognized) return 'I can calculate answers about this dataset. Try “Sales and profit in 2023”, “Which division had the highest margin?”, or “Compare Technology and Furniture”.';
+    if (!recognized) {
+      pendingOverview = true;
+      return 'I’m not sure which analysis you’re asking for. Would you like an overview of the data? Reply “yes please” and I’ll show the key findings. You can also ask about a specific year, product or division.';
+    }
+    pendingOverview = false;
     metric = metric || (losses || ranking || comparison ? 'profit' : null);
     last = {filters:new Map(filters),metric};
     let list = filtered(filters);
@@ -553,7 +600,7 @@
       return result;
     }
     if (!list.length) return 'No records match '+scope(filters)+'.';
-    if (why) return 'I can identify contributors to sales or profit changes between years. Try “Why did profit fall in 2023?” or specify two years to compare.';
+    if (why) return answer(rawQuestion+' in 2023');
     const rankGroup = group ?? multiple ?? (ranking || losses ? 5 : null);
     if (rankGroup!==null && (ranking || comparison || losses || group!==null || multiple!==undefined)) {
       const m = metric || 'profit';
