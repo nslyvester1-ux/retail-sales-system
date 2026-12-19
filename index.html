@@ -289,5 +289,234 @@
 </script>
 
 </main>
+<style>
+  #data-chat-toggle { position:fixed; right:clamp(14px,3vw,30px); bottom:clamp(14px,3vw,26px); z-index:20; display:flex; align-items:center; gap:10px; border:0; border-radius:999px; background:#087764; color:white; padding:14px 19px; font-weight:650; box-shadow:0 6px 24px #153f4b45; cursor:pointer; }
+  #data-chat-toggle svg { width:22px; height:22px; }
+  #data-chat { position:fixed; right:clamp(14px,3vw,30px); bottom:84px; z-index:21; width:min(410px,calc(100vw - 28px)); height:min(570px,calc(100dvh - 104px)); display:flex; flex-direction:column; background:#fff; border:1px solid #d5e0e8; border-radius:20px; box-shadow:0 20px 60px #14263b36; overflow:hidden; }
+  #data-chat[hidden] { display:none; }
+  #data-chat .chat-header { background:#102a3e; color:white; display:flex; align-items:center; justify-content:space-between; padding:16px 18px; gap:12px; }
+  #data-chat .chat-header h2 { font-size:1rem; font-weight:650; letter-spacing:0; }
+  #data-chat .chat-header p { color:#c5dfe1; font-size:.78rem; }
+  #data-chat-close { cursor:pointer; color:white; background:transparent; border:1px solid #66848a; padding:0 12px; }
+  #chat-messages { flex:1; min-height:0; padding:15px; overflow:auto; background:#f2f6f7; display:flex; flex-direction:column; gap:12px; }
+  .chat-bubble { max-width:94%; padding:11px 13px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.88rem; line-height:1.5; }
+  .chat-answer { background:white; align-self:flex-start; border:1px solid #dfe9eb; border-top-left-radius:4px; }
+  .chat-question { background:#087764; color:white; align-self:flex-end; border-top-right-radius:4px; }
+  #chat-suggestions { display:flex; gap:7px; flex-wrap:wrap; padding:10px 14px 0; }
+  #chat-suggestions[hidden] { display:none; }
+  #chat-suggestions button { min-height:32px; padding:5px 10px; border-radius:999px; font-size:.75rem; cursor:pointer; background:#e9f5f2; color:#17594d; border:1px solid #cfe7e0; }
+  #chat-form { display:flex; gap:8px; padding:12px 14px 10px; }
+  #chat-input { flex:1; width:0; min-width:0; padding:11px; border:1px solid #cdd9e0; border-radius:11px; font:inherit; color:#14263b; background:white; }
+  #chat-form button { cursor:pointer; background:#087764; color:white; border:0; padding:0 14px; }
+  #data-chat .chat-note { padding:0 14px 12px; color:#516575; font-size:.72rem; }
+</style>
+<button id="data-chat-toggle" type="button" aria-label="Open data assistant" aria-controls="data-chat" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.8-3.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8.5 11.5h8M8.5 14.5h5"/></svg>
+  Ask your data
+</button>
+<aside id="data-chat" hidden aria-label="Data assistant">
+  <header class="chat-header"><div><h2>Data assistant</h2><p>Retail sales · 2020–2023</p></div><button id="data-chat-close" type="button" aria-label="Close data assistant">✕</button></header>
+  <div id="chat-messages" role="log" aria-live="polite" aria-label="Conversation">
+    <div class="chat-bubble chat-answer">Hi! Ask me about your sales, profit, margins, order counts or performance. I can compare years and rank products, divisions, districts, customer segments and shipping modes.</div>
+  </div>
+  <div id="chat-suggestions">
+    <button type="button">What were total sales in 2023?</button>
+    <button type="button">Top 3 product subcategories by profit</button>
+    <button type="button">Why did profit fall in 2023?</button>
+  </div>
+  <form id="chat-form"><input id="chat-input" aria-label="Ask a question about your data" placeholder="Ask a question..." maxlength="500" autocomplete="off" required><button type="submit">Send</button></form>
+  <p class="chat-note">Answers are calculated from the dashboard data. Amounts use the source's unspecified currency.</p>
+</aside>
+<script>
+(() => {
+  const { labels, rows } = JSON.parse(document.getElementById('rd-data').textContent);
+  const panel = document.getElementById('data-chat');
+  const toggle = document.getElementById('data-chat-toggle');
+  const input = document.getElementById('chat-input');
+  const messages = document.getElementById('chat-messages');
+  const suggestions = document.getElementById('chat-suggestions');
+  const names = ['year','product category','division','customer segment','shipping mode','product subcategory','district'];
+  const money = new Intl.NumberFormat('en',{maximumFractionDigits:2});
+  const percentage = new Intl.NumberFormat('en',{style:'percent',maximumFractionDigits:1});
+  const metricNames = {sales:'sales',profit:'profit',margin:'profit margin',orders:'distinct orders',lines:'order lines',average:'average sales per order'};
+  const clean = text => text.toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
+  let last = null;
+  function totals(list) {
+    const result = {sales:0,profit:0,lines:list.length,orders:0,margin:null,average:null};
+    const orderIds = new Set();
+    for (const row of list) {
+      result.sales += row[8]; result.profit += row[9]; orderIds.add(row[7]);
+    }
+    result.orders = orderIds.size;
+    result.margin = result.sales ? result.profit / result.sales : null;
+    result.average = result.orders ? result.sales / result.orders : null;
+    return result;
+  }
+  function format(value, metric) {
+    if (value == null) return 'unavailable';
+    return metric === 'margin' ? percentage.format(value) : money.format(Math.abs(value) < .005 ? 0 : value);
+  }
+  function groups(list, index) {
+    const map = new Map();
+    for (const row of list) {
+      if (!map.has(row[index])) map.set(row[index], []);
+      map.get(row[index]).push(row);
+    }
+    return [...map].map(([code,items])=>({code,name:labels[index][code],...totals(items)}));
+  }
+  const aliases = [
+    [1,'tech','Technology'], [3,'corporate customers','Corporate'], [5,'phones','Telephones and Communication'],
+    [5,'chairs','Chairs & Chairmats'], [5,'binders','Binders and Binder Accessories'],
+    [4,'truck','Delivery Truck'], [4,'regular air','Regular Air'], [4,'express air','Express Air']
+  ];
+  function entityFilters(question) {
+    const selected = new Map();
+    const padded = ' ' + question + ' ';
+    const candidates = labels.flatMap((values,index) => values.map((name,code)=>({index,code,phrase:clean(name)})));
+    for (const [index,phrase,name] of aliases) {
+      const code = labels[index].indexOf(name);
+      if (code >= 0) candidates.push({index,code,phrase});
+    }
+    candidates.sort((a,b)=>b.phrase.length-a.phrase.length);
+    const matched = new Set();
+    for (const candidate of candidates) {
+      if (!padded.includes(' '+candidate.phrase+' ')) continue;
+      if ([...matched].some(phrase=>(' '+phrase+' ').includes(' '+candidate.phrase+' ') && phrase !== candidate.phrase)) continue;
+      matched.add(candidate.phrase);
+      if (!selected.has(candidate.index)) selected.set(candidate.index,new Set());
+      selected.get(candidate.index).add(candidate.code);
+    }
+    return selected;
+  }
+  function dimension(question) {
+    if (/\b(sub ?categor(?:y|ies)|product types|products|items)\b/.test(question)) return 5;
+    if (/\b(categor(?:y|ies)|product groups)\b/.test(question)) return 1;
+    if (/\bdistricts?\b/.test(question)) return 6;
+    if (/\b(divisions?|regions?|locations?)\b/.test(question)) return 2;
+    if (/\b(segments?|customer groups|customer types)\b/.test(question)) return 3;
+    if (/\b(shipping modes?|ship modes?|shipping methods?|delivery methods?)\b/.test(question)) return 4;
+    if (/\b(years?|annual|yearly|over time|trend)\b/.test(question)) return 0;
+    return null;
+  }
+  function metricFor(question) {
+    if (/\b(average order value|average sales per order|aov)\b/.test(question)) return 'average';
+    if (/\b(margin|margins|profitability)\b/.test(question)) return 'margin';
+    if (/\b(order lines|line items|records|transactions|rows)\b/.test(question)) return 'lines';
+    if (/\b(orders?|order count)\b/.test(question)) return 'orders';
+    if (/\b(profit|profits|profitable|loss|losses|loss making|earnings)\b/.test(question)) return 'profit';
+    if (/\b(sales|revenue|turnover|sold)\b/.test(question)) return 'sales';
+    return null;
+  }
+  function scope(filters) {
+    return [...filters.values()].length ? [...filters].map(([index,codes])=>[...codes].map(code=>labels[index][code]).join(' and ')).join(' · ') : 'All data, 2020–2023';
+  }
+  function filtered(filters) {
+    return rows.filter(row=>[...filters].every(([index,codes])=>codes.has(row[index])));
+  }
+  function summary(result) {
+    return ['Sales: '+format(result.sales,'sales'),'Profit: '+format(result.profit,'profit'),'Margin: '+format(result.margin,'margin'),'Distinct orders: '+format(result.orders,'orders'),'Order lines: '+format(result.lines,'lines')].join('\n');
+  }
+  function answer(rawQuestion) {
+    const q = clean(rawQuestion);
+    if (/\b(months?|quarters?|discounts?|customer names?|gender|age|unit price|shipping costs?|quantit(?:y|ies)|forecast|predict|costs?|individual customers?|sku|customer count|how many customers|unique customers)\b/.test(q)) {
+      return 'The published dashboard has annual sales and profit, order IDs, product categories and subcategories, divisions, districts, customer segments and shipping modes. That requested field or forecast is outside this dataset. Try a question using those available fields.';
+    }
+    const years = [...q.matchAll(/\b20\d{2}\b/g)].map(match=>match[0]);
+    if (years.some(year=>!labels[0].includes(year))) return 'The available years are 2020, 2021, 2022 and 2023.';
+    const filters = entityFilters(q);
+    const followup = /^(what about|how about|and|same for|for)\b/.test(q);
+    if (followup && last) {
+      for (const [index,codes] of last.filters) if (!filters.has(index)) filters.set(index,codes);
+    }
+    const dashboardScope = /\b(current filters?|selected filters?|current selection|this view|selected data)\b/.test(q);
+    if (dashboardScope) document.querySelectorAll('[data-filter]').forEach((select,index)=>{
+      if (select.value !== '' && !filters.has(index)) filters.set(index,new Set([Number(select.value)]));
+    });
+    let metric = metricFor(q) || (followup && last?.metric);
+    const group = dimension(q);
+    const comparison = /\b(compare|versus|vs|difference|change|increased?|decreased?|fell|fall|decline|declined|growth|drop|why)\b/.test(q);
+    const ranking = /\b(top|bottom|highest|lowest|best|worst|most|least|rank|ranking|which|biggest|smallest)\b/.test(q);
+    const losses = /\b(loss making|losses|unprofitable|negative profit|made a loss)\b/.test(q);
+    const recognized = metric || filters.size || group !== null || /\b(summary|overview|total|performance|insights|key findings|how many|data)\b/.test(q);
+    if (!recognized) return 'I can calculate answers about this dataset. Try “Sales and profit in 2023”, “Which division had the highest margin?”, or “Compare Technology and Furniture”.';
+    metric = metric || (losses || ranking || comparison ? 'profit' : null);
+    last = {filters:new Map(filters),metric};
+    let list = filtered(filters);
+    const multiple = [...filters].find(([,codes])=>codes.size>1)?.[0];
+    const why = /\bwhy\b/.test(q);
+    if (comparison && (years.length >= 2 || (years.length === 1 && /\b(fell|fall|decline|declined|growth|drop|change|increased?|decreased?|why)\b/.test(q)))) {
+      const later = Math.max(...years.map(Number));
+      const earlier = years.length>=2 ? Math.min(...years.map(Number)) : later-1;
+      if (!labels[0].includes(String(earlier))) return 'The previous year is outside the available data.';
+      const otherFilters = new Map(filters); otherFilters.delete(0);
+      list = filtered(otherFilters);
+      const first = list.filter(row=>labels[0][row[0]]===String(earlier));
+      const second = list.filter(row=>labels[0][row[0]]===String(later));
+      const a = totals(first), b = totals(second);
+      const selectedMetric = metric || 'profit';
+      if (a[selectedMetric] == null || b[selectedMetric] == null) return 'There is insufficient matching data to compare these years.';
+      const delta = b[selectedMetric]-a[selectedMetric];
+      const formatDelta = selectedMetric==='margin' ? (delta>=0?'+':'')+(delta*100).toFixed(1)+' percentage points' : (delta>=0?'+':'')+format(delta,selectedMetric);
+      let result = scope(otherFilters)+'\n'+earlier+' '+metricNames[selectedMetric]+': '+format(a[selectedMetric],selectedMetric)+'\n'+later+': '+format(b[selectedMetric],selectedMetric)+'\nChange: '+formatDelta+(selectedMetric!=='margin' && a[selectedMetric]>0?' ('+percentage.format(delta/a[selectedMetric])+')':'');
+      if ((why || group!==null && group!==0 || /\b(contributed|drivers?|driving)\b/.test(q)) && ['profit','sales'].includes(selectedMetric)) {
+        const index = group!==null && group!==0 ? group : 5;
+        const previous = new Map(groups(first,index).map(item=>[item.code,item[selectedMetric]]));
+        const current = new Map(groups(second,index).map(item=>[item.code,item[selectedMetric]]));
+        const changes = [...new Set([...previous.keys(),...current.keys()])].map(code=>({name:labels[index][code],change:(current.get(code)||0)-(previous.get(code)||0)})).sort((x,y)=>delta<0?x.change-y.change:y.change-x.change);
+        result+='\n\n'+(why?'Largest contributing changes':'Changes')+' by '+names[index]+':\n'+changes.slice(0,why?3:20).map(item=>item.name+': '+(item.change>=0?'+':'')+format(item.change,selectedMetric)).join('\n');
+        if (why) result+='\nThese are contributions to the change. The dataset cannot establish the underlying causes.';
+      }
+      return result;
+    }
+    if (!list.length) return 'No records match '+scope(filters)+'.';
+    if (why) return 'I can identify contributors to sales or profit changes between years. Try “Why did profit fall in 2023?” or specify two years to compare.';
+    const rankGroup = group ?? multiple ?? (ranking || losses ? 5 : null);
+    if (rankGroup!==null && (ranking || comparison || losses || group!==null || multiple!==undefined)) {
+      const m = metric || 'profit';
+      const ascending = /\b(lowest|worst|least|bottom|smallest)\b/.test(q) || losses;
+      let ranked = groups(list,rankGroup).filter(item=>item[m]!=null);
+      if (losses) ranked = ranked.filter(item=>item.profit<0);
+      if (!ranked.length) return 'No matching '+names[rankGroup]+' groups for this request.';
+      const chronological = rankGroup===0 && !ranking && !losses;
+      ranked.sort((a,b)=>chronological?a.code-b.code:ascending?a[m]-b[m]:b[m]-a[m]);
+      const count = q.match(/\b(?:top|bottom) (\d+)\b/);
+      const limit = count ? Math.max(1,Math.min(20,Number(count[1]))) : /\b(highest|lowest|best|worst|most|least|biggest|smallest)\b/.test(q)?1:20;
+      return scope(filters)+'\n'+(losses?'Loss-making '+names[rankGroup]+' groups':metricNames[m]+' by '+names[rankGroup])+'\n'+ranked.slice(0,limit).map((item,i)=>(i+1)+'. '+item.name+' — '+format(item[m],m)).join('\n');
+    }
+    const result = totals(list);
+    if (!metric || (/\bsales\b/.test(q) && /\bprofit\b/.test(q) && !/\bmargin\b/.test(q))) return scope(filters)+'\n'+summary(result);
+    return scope(filters)+'\n'+metricNames[metric][0].toUpperCase()+metricNames[metric].slice(1)+': '+format(result[metric],metric);
+  }
+  function append(text,kind) {
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble chat-'+kind;
+    bubble.textContent = text;
+    messages.append(bubble);
+    messages.scrollTop = messages.scrollHeight;
+  }
+  function ask(question) {
+    const value = question.trim();
+    if (!value) return;
+    append(value,'question');
+    try { append(answer(value),'answer'); }
+    catch { append('I could not calculate that question. Try a simpler query about a year, product group or division.','answer'); }
+    suggestions.hidden = true;
+    input.value = '';
+    input.focus();
+  }
+  function setOpen(open) {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.setAttribute('aria-label',open?'Close data assistant':'Open data assistant');
+    if (open) input.focus(); else toggle.focus();
+  }
+  toggle.addEventListener('click',()=>setOpen(panel.hidden));
+  document.getElementById('data-chat-close').addEventListener('click',()=>setOpen(false));
+  panel.addEventListener('keydown',event=>{if(event.key==='Escape')setOpen(false);});
+  document.getElementById('chat-form').addEventListener('submit',event=>{event.preventDefault();ask(input.value);});
+  suggestions.addEventListener('click',event=>{if(event.target.matches('button'))ask(event.target.textContent);});
+})();
+</script>
+
 </body>
 </html>
