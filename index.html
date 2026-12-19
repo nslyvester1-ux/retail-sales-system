@@ -387,17 +387,14 @@
   const aiKeyInput = document.getElementById('chat-api-key');
   function updateAIStatus(message) {
     aiStatus.textContent = message || (aiKey?'DeepSeek connected for this session':'Built-in data analysis');
-    aiToggle.textContent = aiKey?'Disconnect DeepSeek':'Connect DeepSeek';
-  }
-  function toggleAI() {
+    aiToggle.hidden=Boolean(aiKey);
     if (aiKey) {
-      aiKey='';
-      try { sessionStorage.removeItem(aiKeyStorage); } catch {}
       aiForm.hidden=true;
       aiToggle.setAttribute('aria-expanded','false');
-      updateAIStatus();
-      return;
     }
+  }
+  function toggleAI() {
+    if (aiKey) return;
     aiForm.hidden=!aiForm.hidden;
     aiToggle.setAttribute('aria-expanded',String(!aiForm.hidden));
     if (!aiForm.hidden) aiKeyInput.focus();
