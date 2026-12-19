@@ -116,6 +116,70 @@
     <div class="card viz-stat"><div class="text-muted">Profit margin</div><div class="viz-stat-value tabular-nums" id="rd-margin"></div></div>
     <div class="card viz-stat"><div class="text-muted">Distinct order IDs</div><div class="viz-stat-value tabular-nums" id="rd-orders"></div></div>
   </div>
+  <div class="rd-chart-grid" aria-label="Sales and profitability charts">
+  <section class="rd-chart-panel rd-chart-wide">
+    <div class="rd-chart-heading">
+      <div><h2>Annual performance trend</h2><p class="text-small text-muted">Select a year to filter the dashboard.</p></div>
+      <label class="form-label rd-chart-select">Chart measure
+        <select class="form-select" id="rd-annual-metric">
+          <option value="sales">Sales</option>
+          <option value="profit">Profit</option>
+          <option value="margin">Profit margin</option>
+        </select>
+      </label>
+    </div>
+    <div id="rd-annual-chart" class="rd-column-chart" aria-live="polite"></div>
+  </section>
+  <section class="rd-chart-panel">
+    <h2>Sales by product category</h2>
+    <p class="text-small text-muted">Distribution of filtered sales</p>
+    <div id="rd-category-chart" class="rd-donut-chart" aria-live="polite"></div>
+  </section>
+  <section class="rd-chart-panel">
+    <h2>Profit by division</h2>
+    <p class="text-small text-muted">Select a division to filter the dashboard.</p>
+    <div id="rd-division-chart" class="rd-horizontal-chart" aria-live="polite"></div>
+  </section>
+</div>
+<style>
+  .rd-chart-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+  .rd-chart-panel{min-width:0;overflow:hidden;background:#fff}
+  .rd-chart-wide{grid-column:1/-1}
+  .rd-chart-heading{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .rd-chart-heading .rd-chart-select{width:min(160px,100%);font-size:.78rem}
+  .rd-column-chart{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,2vw,22px);margin-top:18px;min-height:200px}
+  .rd-column-item{display:grid;grid-template-rows:minmax(0,1fr) 2rem;min-width:0;gap:6px;padding:0;border:0;background:transparent;cursor:pointer;text-align:center;color:var(--foreground);font:inherit;justify-self:stretch}
+  .rd-column-item[aria-pressed="true"] .rd-column-label{background:#def3ee;color:#114b40;border-radius:7px;font-weight:700}
+  .rd-column-plot{height:174px;position:relative;display:block;min-width:0;border-bottom:1px solid #c4d4dc;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),#e6edf1 calc(25% - 1px),#e6edf1 25%)}
+  .rd-column-baseline{position:absolute;height:1px;left:0;right:0;background:#b6c9d4;z-index:1}
+  .rd-column-mark{position:absolute;left:16%;right:16%;background:linear-gradient(180deg,#18a08a,#087764);border-radius:7px 7px 0 0;min-width:0;transition:height .2s ease,bottom .2s ease}
+  .rd-column-mark.rd-negative{background:#b34444;border-radius:0 0 7px 7px}
+  .rd-column-value{position:absolute;left:0;right:0;text-align:center;font-size:clamp(.66rem,1.4vw,.83rem);font-weight:650;color:var(--foreground);white-space:nowrap;z-index:2;transform:translateY(-3px)}
+  .rd-column-label{padding:5px 0;line-height:1.2;font-size:.8rem;color:var(--muted-foreground)}
+  .rd-donut-chart{display:grid;grid-template-columns:minmax(130px, .85fr) minmax(145px,1fr);align-items:center;gap:12px;margin-top:20px;min-height:234px}
+  .rd-donut-ring{aspect-ratio:1;width:min(100%,215px);border-radius:50%;position:relative;display:grid;place-items:center;justify-self:center}
+  .rd-donut-hole{display:grid;place-content:center;text-align:center;background:white;border-radius:50%;width:65%;height:65%;padding:8px;gap:4px}
+  .rd-donut-total{font-size:clamp(1rem,2vw,1.35rem);font-weight:700;letter-spacing:-.04em}
+  .rd-donut-caption{font-size:.68rem;color:var(--muted-foreground)}
+  .rd-donut-legend{display:grid;gap:7px;min-width:0}
+  .rd-donut-key{display:grid;grid-template-columns:10px minmax(0,1fr);gap:4px 8px;align-items:center;background:transparent;border:0;text-align:left;padding:6px 3px;cursor:pointer;min-height:44px;width:100%;color:var(--foreground);font-size:.8rem}
+  .rd-donut-key[aria-pressed="true"]{background:#def3ee;border-radius:7px}
+  .rd-donut-swatch{width:10px;height:10px;border-radius:3px}
+  .rd-donut-amount{grid-column:2;font-size:.74rem;color:var(--muted-foreground);white-space:nowrap}
+  .rd-horizontal-chart{display:grid;gap:6px;margin-top:14px}
+  .rd-horizontal-row{display:grid;grid-template-columns:minmax(70px,.8fr) minmax(45px,1.4fr) minmax(47px,auto);gap:7px;align-items:center;border:0;background:transparent;padding:5px 4px;min-height:30px;cursor:pointer;text-align:left;font-size:.76rem;justify-self:stretch;width:100%;color:var(--foreground)}
+  .rd-horizontal-row[aria-pressed="true"]{background:#def3ee;border-radius:7px}
+  .rd-horizontal-track{height:12px;border-radius:3px;background:#edf2f4;position:relative;overflow:hidden}
+  .rd-horizontal-mark{position:absolute;height:100%;background:#087764;border-radius:3px;transition:width .2s ease,left .2s ease}
+  .rd-horizontal-mark.rd-negative{background:#b34444}
+  .rd-horizontal-zero{position:absolute;height:100%;width:1px;background:#91a9b4;z-index:1}
+  .rd-horizontal-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+  .rd-empty-chart{color:var(--muted-foreground);padding:24px 0;grid-column:1/-1;font-size:.85rem;text-align:center}
+  @media(max-width:710px){.rd-chart-grid{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:365px){.rd-donut-chart{grid-template-columns:minmax(0,1fr)}.rd-donut-ring{width:145px}.rd-donut-legend{width:100%}}
+  @media(prefers-reduced-motion:reduce){.rd-column-mark,.rd-horizontal-mark{transition:none}}
+</style>
+
   <section>
     <h2>Annual performance</h2>
     <p class="text-small text-muted">Shows all years for the selected category, division, segment, and shipping mode.</p>
@@ -191,6 +255,121 @@
     return result;
   }
   const margin = item => item.sales ? item.profit / item.sales : null;
+  const compact = new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:2});
+  const categoryColors = ['#087764','#4f83b4','#d78d32'];
+  function chartElement(tag,className,text) {
+    const element=document.createElement(tag);
+    element.className=className;
+    if(text!==undefined)element.textContent=text;
+    return element;
+  }
+  function chartButton(className,index,code,name,value) {
+    const button=chartElement('button',className);
+    button.type='button';
+    button.title=name+': '+value+'. Click to filter.';
+    button.setAttribute('aria-label',name+': '+value+'. Click to filter.');
+    button.setAttribute('aria-pressed',String(filters[index].value===String(code)));
+    button.addEventListener('click',()=>{
+      filters[index].value=filters[index].value===String(code)?'':String(code);
+      filters[index].dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    return button;
+  }
+  function emptyChart(container) {
+    container.append(chartElement('p','rd-empty-chart','No matching data for these filters.'));
+  }
+  function annualChart(annual) {
+    const container=get('annual-chart');
+    const selectedMetric=get('annual-metric').value;
+    const items=labels[0].map((name,code)=>{
+      const value=annual.get(code);
+      return {name,code,value:value?(selectedMetric==='margin'?margin(value):value[selectedMetric]):null};
+    });
+    container.replaceChildren();
+    if(!items.some(item=>item.value!==null)){emptyChart(container);return;}
+    const low=Math.min(0,...items.map(item=>item.value??0));
+    const high=Math.max(0,...items.map(item=>item.value??0));
+    const range=high-low||1;
+    const position=value=>(value-low)/range*100;
+    // Keep the tallest value label within the plot at all chart sizes.
+    const axis=value=>7+position(value)*78;
+    const zero=axis(0);
+    for(const item of items){
+      const exact=item.value===null?'No data':selectedMetric==='margin'?formatMargin(item.value):amount.format(item.value);
+      const button=chartButton('rd-column-item',0,item.code,item.name,exact);
+      const plot=chartElement('span','rd-column-plot');
+      const baseline=chartElement('span','rd-column-baseline');
+      baseline.style.bottom=zero+'%';
+      plot.append(baseline);
+      if(item.value!==null){
+        const pos=axis(item.value);
+        const mark=chartElement('span','rd-column-mark'+(item.value<0?' rd-negative':''));
+        mark.style.bottom=Math.min(zero,pos)+'%';
+        mark.style.height=Math.abs(pos-zero)+'%';
+        const value=chartElement('span','rd-column-value',selectedMetric==='margin'?formatMargin(item.value):compact.format(item.value));
+        value.style.bottom=(item.value<0?Math.max(0,pos-10):pos)+'%';
+        plot.append(mark,value);
+      }
+      button.append(plot,chartElement('span','rd-column-label',item.name));
+      container.append(button);
+    }
+  }
+  function categoryChart(selected) {
+    const container=get('category-chart');
+    container.replaceChildren();
+    const data=[...summarize(selected,1)].map(([code,item])=>({code,name:labels[1][code],value:item.sales}))
+      .filter(item=>item.value>0).sort((a,b)=>a.code-b.code);
+    const total=data.reduce((sum,item)=>sum+item.value,0);
+    if(!total){emptyChart(container);return;}
+    const ring=chartElement('div','rd-donut-ring');
+    const segments=[];
+    let start=0;
+    for(const item of data){
+      const end=start+100*item.value/total;
+      segments.push(categoryColors[item.code%categoryColors.length]+' '+start+'% '+end+'%');
+      start=end;
+    }
+    ring.style.background='conic-gradient('+segments.join(', ')+')';
+    ring.setAttribute('role','img');
+    ring.setAttribute('aria-label','Sales share by product category: '+data.map(item=>item.name+' '+formatMargin(item.value/total)).join(', '));
+    const hole=chartElement('div','rd-donut-hole');
+    hole.append(chartElement('span','rd-donut-total',compact.format(total)),chartElement('span','rd-donut-caption','Total sales'));
+    ring.append(hole);
+    const legend=chartElement('div','rd-donut-legend');
+    for(const item of data){
+      const key=chartButton('rd-donut-key',1,item.code,item.name,amount.format(item.value));
+      const swatch=chartElement('span','rd-donut-swatch');
+      swatch.style.background=categoryColors[item.code%categoryColors.length];
+      key.append(swatch,chartElement('span','',item.name),chartElement('span','rd-donut-amount',compact.format(item.value)+' · '+formatMargin(item.value/total)));
+      legend.append(key);
+    }
+    container.append(ring,legend);
+  }
+  function divisionChart(selected) {
+    const container=get('division-chart');
+    container.replaceChildren();
+    const items=[...summarize(selected,2)].map(([code,item])=>({code,name:labels[2][code],value:item.profit}))
+      .sort((a,b)=>b.value-a.value);
+    if(!items.length){emptyChart(container);return;}
+    const low=Math.min(0,...items.map(item=>item.value));
+    const high=Math.max(0,...items.map(item=>item.value));
+    const axis=value=>(value-low)/(high-low||1)*100;
+    const zero=axis(0);
+    for(const item of items){
+      const button=chartButton('rd-horizontal-row',2,item.code,item.name,amount.format(item.value));
+      const track=chartElement('span','rd-horizontal-track');
+      const baseline=chartElement('span','rd-horizontal-zero');
+      baseline.style.left='min('+zero+'%, calc(100% - 1px))';
+      const mark=chartElement('span','rd-horizontal-mark'+(item.value<0?' rd-negative':''));
+      const pos=axis(item.value);
+      mark.style.left=Math.min(pos,zero)+'%';
+      mark.style.width=Math.abs(pos-zero)+'%';
+      track.append(baseline,mark);
+      button.append(chartElement('span','',item.name),track,chartElement('span','rd-horizontal-value',compact.format(item.value)));
+      container.append(button);
+    }
+  }
+
   function render() {
     const selections = filters.map(select => select.value);
     const matching = rows.filter(row => selections.slice(1).every((code, i) => code === '' || row[i+1] === Number(code)));
@@ -201,6 +380,9 @@
     get('margin').textContent = formatMargin(margin(total));
     get('orders').textContent = amount.format(total.orders.size);
     const annual = summarize(matching,0);
+    annualChart(annual);
+    categoryChart(selected);
+    divisionChart(selected);
     const trend = get('trend');
     trend.replaceChildren();
     labels[0].forEach((year, code) => {
