@@ -1,0 +1,15 @@
+local-ai/.venv/
+local-ai/ragflow-runtime/
+local-ai/.wren-home/
+local-ai/db/
+local-ai/target/
+local-ai/sales.csv
+local-ai/report-pages.json
+local-ai/connection.yml
+local-ai/.ragflow-account.json
+local-ai/.ragflow-connection.json
+local-ai/.deepseek.dpapi
+local-ai/__pycache__/
+*.pdf
+*.log
+.env
