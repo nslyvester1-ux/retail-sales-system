@@ -6,9 +6,9 @@ An interactive MBA sales dashboard for the 2020–2023 retail dataset.
 
 ## Excel and PDF assistant
 
-The GitHub Pages site includes the charts, filters and one Data Assistant. Select **Ask your data**. The assistant automatically connects to WrenAI, RAGFlow and DeepSeek when the laptop's dashboard services are running. It uses the dashboard's Excel analysis when the full service is offline.
+The GitHub Pages site includes the charts, filters and one Data Assistant. Select **Ask your data**. The assistant automatically connects to WrenAI, RAGFlow and DeepSeek through the temporary secure laptop connection, including on mobile devices. It uses the dashboard's Excel analysis when the full service is offline.
 
-The full assistant uses WrenAI to calculate figures from the workbook, RAGFlow to retrieve and cite the sales report, and DeepSeek to explain the results in plain language. Its source is in `local-ai.zip`. GitHub Pages serves the public dashboard interface. The Python service, local connector and RAGFlow containers run on the user's laptop.
+The full assistant uses WrenAI to calculate figures from the workbook, RAGFlow to retrieve and cite the sales report, and DeepSeek to explain the results in plain language. Its source is in `local-ai.zip`. GitHub Pages serves the public dashboard interface. The Python service and RAGFlow containers run on the user's laptop. The account-free mobile connection is temporary and requires the laptop to remain running. The public assistant has usage limits, and its API credential remains on the laptop.
 
 ## Run the full assistant on Windows
 

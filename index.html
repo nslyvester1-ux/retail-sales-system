@@ -614,7 +614,7 @@
     <button type="button">Why did profit fall in 2023?</button>
   </div>
   <form id="chat-form"><input id="chat-input" aria-label="Ask a question about your data" placeholder="Ask a question..." maxlength="500" autocomplete="off" required><button type="submit">Send</button></form>
-  <p class="chat-note">Full assistant uses Excel and PDF data when the laptop services are running. Chat history is saved in this browser.</p>
+  <p class="chat-note">Excel and PDF analysis is available while the secure laptop connection is running. Chat history is saved in this browser.</p>
   </div>
   <div id="chat-history" hidden>
     <div class="history-heading"><h3>Questions asked</h3><span id="chat-history-count" aria-live="polite"></span></div>
@@ -627,18 +627,26 @@
   const { labels, rows } = JSON.parse(document.getElementById('rd-data').textContent);
   const quantities = [["2020","Betong",7444],["2020","Bintulu",3066],["2020","Kapit",11829],["2020","Kuching",12641],["2020","Limbang",12146],["2020","Samarahan",4645],["2020","Serian",2296],["2020","Sri Aman",313],["2021","Betong",7563],["2021","Bintulu",3752],["2021","Kapit",10262],["2021","Kuching",12632],["2021","Limbang",11952],["2021","Samarahan",5011],["2021","Serian",2742],["2021","Sri Aman",470],["2022","Betong",6391],["2022","Bintulu",3337],["2022","Kapit",10540],["2022","Kuching",11804],["2022","Limbang",11330],["2022","Samarahan",4733],["2022","Serian",2736],["2022","Sri Aman",693],["2023","Betong",6670],["2023","Bintulu",3441],["2023","Kapit",11101],["2023","Kuching",14346],["2023","Limbang",11257],["2023","Samarahan",5200],["2023","Serian",1948],["2023","Sri Aman",486]];
   const aiEndpoint = 'https://api.deepseek.com/chat/completions';
-  const localEndpoint = 'http://127.0.0.1:8766';
+  const endpoints = ['https://famous-assumption-caps-greatly.trycloudflare.com', 'http://127.0.0.1:8766'];
+  let localEndpoint = endpoints[0];
   let fullAssistantReady = false;
   let connectionCheck = null;
   async function checkFullAssistant() {
     if(connectionCheck) return connectionCheck;
     connectionCheck=(async()=>{
-      try {
-        const result=await fetch(localEndpoint+'/api/status',{signal:AbortSignal.timeout(12000),cache:'no-store'});
-        if(!result.ok) throw new Error('Offline');
-        const status=await result.json();
-        fullAssistantReady=Boolean(status.deepseek_configured && status.ragflow_configured);
-      } catch {fullAssistantReady=false;}
+      fullAssistantReady=false;
+      for(const endpoint of endpoints) {
+        try {
+          const result=await fetch(endpoint+'/api/status',{signal:AbortSignal.timeout(8000),cache:'no-store'});
+          if(!result.ok) continue;
+          const status=await result.json();
+          if(status.deepseek_configured && status.ragflow_configured){
+            localEndpoint=endpoint;
+            fullAssistantReady=true;
+            break;
+          }
+        } catch {}
+      }
       updateAIStatus();
       return fullAssistantReady;
     })().finally(()=>{connectionCheck=null;});
