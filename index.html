@@ -102,7 +102,29 @@
   <header class="dashboard-hero">
   <h1>Retail sales and profitability</h1>
   <p class="text-small text-muted">2020–2023 · Currency unspecified in the workbook</p>
-  </header>
+    <a class="rd-download-data" href="https://nslyvester1-ux.github.io/retail-sales-system/Dr%20Rahmat%20Aidil%20Data.xlsx" download="Dr Rahmat Aidil Data.xlsx">Download Excel data <span aria-hidden="true">↓</span></a>
+</header>
+<style>
+  .dashboard-hero .rd-download-data {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:12px;
+    justify-self:start;
+    width:fit-content;
+    margin-top:8px;
+    padding:12px 18px;
+    border-radius:9px;
+    background:#e7f8f2;
+    color:#124c40;
+    font-weight:650;
+    font-size:.9rem;
+    text-decoration:none;
+    min-height:44px;
+  }
+  .dashboard-hero .rd-download-data:hover { background:#c6f1e3; }
+  .dashboard-hero .rd-download-data:focus-visible { outline:2px solid #fff; outline-offset:4px; }
+</style>
   <div class="rd-filters">
     <label class="form-label">Year<select class="form-select" data-filter="0"></select></label>
     <label class="form-label">Product category<select class="form-select" data-filter="1"></select></label>
